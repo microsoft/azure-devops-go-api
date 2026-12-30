@@ -113,6 +113,9 @@ func (client *Client) Send(ctx context.Context,
 		return nil, err
 	}
 	generatedUrl := client.GenerateUrl(location, routeValues, queryParameters)
+	if generatedUrl == "" {
+		return nil, errors.New("invalid route parameter value")
+	}
 	fullUrl := combineUrl(client.baseUrl, generatedUrl)
 	negotiatedVersion, err := negotiateRequestVersion(location, apiVersion)
 	if err != nil {
@@ -146,6 +149,9 @@ func (client *Client) GenerateUrl(apiResourceLocation *ApiResourceLocation, rout
 	routeValues["area"] = *apiResourceLocation.Area
 	routeValues["resource"] = *apiResourceLocation.ResourceName
 	builtUrl = transformRouteTemplate(builtUrl, routeValues)
+	if builtUrl == "" {
+		return ""
+	}
 	if queryParameters != nil && len(queryParameters) > 0 {
 		builtUrl += "?" + queryParameters.Encode()
 	}
@@ -289,6 +295,9 @@ func transformRouteTemplate(routeTemplate string, routeValues map[string]string)
 		} else {
 			value, ok := routeValues[segment[1:length-1]]
 			if ok {
+				if value == "." || value == ".." {
+					return ""
+				}
 				newTemplate += "/" + url.PathEscape(value)
 			}
 			// else this is an optional parameter that has not been supplied, so don't add it back
@@ -296,7 +305,18 @@ func transformRouteTemplate(routeTemplate string, routeValues map[string]string)
 	}
 	// following covers oddball templates with segments that include the token and additional constants
 	for key, value := range routeValues {
-		newTemplate = strings.Replace(newTemplate, "{"+key+"}", value, -1)
+		token := "{" + key + "}"
+		if strings.Contains(newTemplate, token) {
+			if value == "." || value == ".." {
+				return ""
+			}
+			newTemplate = strings.Replace(newTemplate, token, url.PathEscape(value), -1)
+		}
+	}
+	for _, segment := range strings.Split(newTemplate, "/") {
+		if segment == "." || segment == ".." {
+			return ""
+		}
 	}
 	return newTemplate
 }
